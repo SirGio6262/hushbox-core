@@ -216,6 +216,23 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try Vault.unlock(at: vaultDir, recoveryKey: recovery).index.items.count, 1)
     }
 
+    /// "Forgot passcode?" in the app, and a vault that moved to a new iPhone without the
+    /// old device's pepper: the recovery key opens it and sets a passcode for the new pepper.
+    func testRecoveryKeyResetsPasscodeOnNewDevice() throws {
+        let (vault, recovery) = try makeVault()
+        try vault.importData(Data("x".utf8), filename: "a.txt")
+        let newPepper = Data(repeating: 9, count: 32)
+        XCTAssertThrowsError(try Vault.unlock(at: vaultDir, passcode: "correct horse", pepper: newPepper))
+
+        let opened = try Vault.unlock(at: vaultDir, recoveryKey: try RecoveryKey(parsing: recovery.description))
+        try opened.changePasscode(to: "fresh start", pepper: newPepper, iterations: fastIterations)
+
+        XCTAssertEqual(try Vault.unlock(at: vaultDir, passcode: "fresh start", pepper: newPepper).index.items.count, 1)
+        XCTAssertThrowsError(try Vault.unlock(at: vaultDir, passcode: "correct horse", pepper: pepper))
+        XCTAssertEqual(try Vault.unlock(at: vaultDir, recoveryKey: recovery).index.items.count, 1,
+                       "the recovery key keeps working after a reset")
+    }
+
     func testCannotCreateOverExistingVault() throws {
         _ = try makeVault()
         XCTAssertThrowsError(try Vault.create(at: vaultDir, passcode: "p", pepper: pepper, iterations: fastIterations))

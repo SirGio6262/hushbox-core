@@ -12,7 +12,7 @@ your files even if the app or the company behind it disappears.
   code is tested against
 - `Sources/HushboxCore`: the library the app uses, unchanged
 - `Sources/hbx-decrypt`: the decryptor
-- `Tests`: 46 tests, including tampering, truncation, wrong keys and hostile backups
+- `Tests`: 47 tests, including tampering, truncation, wrong keys and hostile backups
 - `Examples/sample-vault`: a tiny vault you can open with the key below
 
 ## In short
