@@ -361,8 +361,13 @@ public final class Vault {
 
     /// Index first, blob second: a crash leaves an orphan blob, never a dangling entry.
     /// Also deletes the item's hidden variants (e.g. its unstamped original).
-    public func delete(_ id: UUID) throws {
-        let gone = [id] + index.items.filter { $0.variantOf == id }.map(\.id)
+    public func delete(_ id: UUID) throws { try delete([id]) }
+
+    /// Deletes several items (and their hidden variants) with one index write.
+    public func delete(_ ids: [UUID]) throws {
+        let wanted = Set(ids)
+        let gone = index.items.filter { wanted.contains($0.id) || $0.variantOf.map(wanted.contains) == true }.map(\.id)
+        guard !gone.isEmpty else { return }
         var next = index
         next.items.removeAll { gone.contains($0.id) }
         for i in next.albums.indices where next.albums[i].coverItemID.map(gone.contains) == true { next.albums[i].coverItemID = nil }
@@ -415,6 +420,14 @@ public final class Vault {
         try update(id) { $0.isFavorite = favorite }
     }
 
+    /// Marks or unmarks several items with one index write. Unknown ids are ignored.
+    public func setFavorite(_ ids: [UUID], _ favorite: Bool) throws {
+        let wanted = Set(ids)
+        var next = index
+        for i in next.items.indices where wanted.contains(next.items[i].id) { next.items[i].isFavorite = favorite }
+        try saveIndex(next)
+    }
+
     /// Empty or whitespace-only text removes the caption.
     public func setCaption(_ id: UUID, _ text: String?) throws {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -429,9 +442,19 @@ public final class Vault {
     }
 
     public func move(_ id: UUID, toAlbum albumID: UUID?) throws {
+        guard index.items.contains(where: { $0.id == id }) else { throw HushboxError.notFound(id) }
+        try move([id], toAlbum: albumID)
+    }
+
+    /// Puts several items in an album (nil: in no album) with one index write.
+    /// An item is in at most one album. Hidden variants follow their item.
+    public func move(_ ids: [UUID], toAlbum albumID: UUID?) throws {
+        if let albumID, !index.albums.contains(where: { $0.id == albumID }) { throw HushboxError.notFound(albumID) }
+        let wanted = Set(ids)
         var next = index
-        guard let i = next.items.firstIndex(where: { $0.id == id }) else { throw HushboxError.notFound(id) }
-        next.items[i].albumID = albumID
+        for i in next.items.indices where wanted.contains(next.items[i].id) || next.items[i].variantOf.map(wanted.contains) == true {
+            next.items[i].albumID = albumID
+        }
         try saveIndex(next)
     }
 
@@ -439,11 +462,25 @@ public final class Vault {
 
     @discardableResult
     public func createAlbum(name: String, parentID: UUID? = nil) throws -> Album {
-        let album = Album(id: UUID(), name: name, parentID: parentID, coverItemID: nil)
+        let album = Album(id: UUID(), name: try Self.albumName(name), parentID: parentID, coverItemID: nil)
         var next = index
         next.albums.append(album)
         try saveIndex(next)
         return album
+    }
+
+    public func renameAlbum(_ albumID: UUID, to name: String) throws {
+        var next = index
+        guard let i = next.albums.firstIndex(where: { $0.id == albumID }) else { throw HushboxError.notFound(albumID) }
+        next.albums[i].name = try Self.albumName(name)
+        try saveIndex(next)
+    }
+
+    /// Trimmed; an empty name is refused.
+    static func albumName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw HushboxError.io("an album needs a name") }
+        return trimmed
     }
 
     public func setCover(album albumID: UUID, item itemID: UUID?) throws {

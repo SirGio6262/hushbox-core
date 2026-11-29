@@ -258,6 +258,45 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(reopened.index, vault.index)
     }
 
+    /// Select-many in the app: one index write moves, marks or deletes a whole selection.
+    func testBatchOperationsAndAlbumNames() throws {
+        let (vault, _) = try makeVault()
+        let a = try vault.importData(Data("a".utf8), filename: "a.jpg")
+        let b = try vault.importData(Data("b".utf8), filename: "b.jpg")
+        let c = try vault.importData(Data("c".utf8), filename: "c.jpg")
+        let aOriginal = try vault.importData(Data("a0".utf8), filename: "a0.jpg", variantOf: a.id)
+
+        let trip = try vault.createAlbum(name: "  Trip  ")
+        XCTAssertEqual(trip.name, "Trip")
+        XCTAssertThrowsError(try vault.createAlbum(name: "   "))
+        try vault.renameAlbum(trip.id, to: "Lisbon")
+        XCTAssertEqual(vault.index.albums.first?.name, "Lisbon")
+        XCTAssertThrowsError(try vault.renameAlbum(trip.id, to: ""))
+        XCTAssertThrowsError(try vault.renameAlbum(UUID(), to: "x"))
+
+        try vault.move([a.id, b.id], toAlbum: trip.id)
+        XCTAssertEqual(vault.index.items.filter { $0.albumID == trip.id }.map(\.id).sorted { $0.uuidString < $1.uuidString },
+                       [a.id, b.id, aOriginal.id].sorted { $0.uuidString < $1.uuidString },
+                       "a hidden variant follows its item")
+        XCTAssertThrowsError(try vault.move([c.id], toAlbum: UUID()), "no such album")
+        try vault.move([b.id], toAlbum: nil)
+        XCTAssertNil(vault.index.items.first { $0.id == b.id }?.albumID)
+
+        try vault.setFavorite([a.id, c.id, UUID()], true)
+        XCTAssertEqual(vault.index.items.filter(\.isFavorite).map(\.id).sorted { $0.uuidString < $1.uuidString },
+                       [a.id, c.id].sorted { $0.uuidString < $1.uuidString })
+
+        try vault.delete([a.id, b.id])
+        XCTAssertEqual(vault.index.items.map(\.id), [c.id], "deleting a also deletes its unstamped original")
+        for gone in [a.id, b.id, aOriginal.id] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: vault.blobURL(gone).path))
+        }
+        try vault.delete([UUID()])  // nothing to delete: no error
+
+        let reopened = try Vault.unlock(at: vaultDir, passcode: "correct horse", pepper: pepper)
+        XCTAssertEqual(reopened.index, vault.index)
+    }
+
     func testExportKeepsNamesDatesAndContent() throws {
         let (vault, _) = try makeVault()
         let d1 = Date(timeIntervalSince1970: 1_600_000_000), d2 = Date(timeIntervalSince1970: 1_650_000_000)
