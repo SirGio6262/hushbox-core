@@ -71,10 +71,11 @@ openable only with MK, which is wrapped there only by the recovery key
                     recovery salt, MK wrapped by recovery KEK
   index.hbx         AES-GCM(index key, JSON of items, albums and vault
                     preferences), aad = vault ID. Per item: name, type, size,
-                    dates, album, favourite flag, caption, and `variantOf` for
-                    a hidden copy (the unstamped original of a stamped photo,
-                    deleted together with it). Preferences hold settings that
-                    must not sit in the clear, e.g. the camera stamp text.
+                    dates, album, favourite flag, caption, edit recipe, and
+                    `variantOf` for a hidden copy (the unstamped original of
+                    a stamped photo, deleted together with it). Preferences
+                    hold settings that must not sit in the clear, e.g. the
+                    camera stamp text.
   recovery.hbx      AES-GCM(recovery store key, 16-byte recovery key entropy),
                     aad = "hbx-recovery-store" | vault ID
   blobs/<id>.hbx    one file per item, format below
@@ -139,6 +140,19 @@ exposure, and GPS if the photo has it): it is encrypted with the file and
 powers the info panel. The core can strip metadata without re-encoding
 (`MetadataStripper`: GPS only, or everything except orientation); offering
 this when sharing out of the vault is planned, not built yet.
+
+## Photo edits
+
+Edits never touch the encrypted file. Crop, rotation, straightening, light,
+colour and filter are kept as a small JSON recipe in the item's `edits` field
+in the encrypted index; Revert removes the field and the original is back.
+The app renders the recipe with Core Image on the device for the viewer,
+thumbnails (the sealed thumbnail is regenerated) and for full-size copies
+that are shared or exported (metadata kept, orientation reset to up).
+The recipe format belongs to the app; the core stores it as an opaque string.
+
+`hbx-decrypt` writes the originals, without edits: nothing is lost, and the
+recipe stays in the index for an app to apply.
 
 ## Camera, timestamp and location
 

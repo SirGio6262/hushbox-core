@@ -297,6 +297,29 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(reopened.index, vault.index)
     }
 
+    /// Edits are a recipe in the index: the encrypted file stays byte for byte the same,
+    /// and an index written before edits existed still reads.
+    func testEditsAreARecipeAndLeaveTheFileAlone() throws {
+        let (vault, _) = try makeVault()
+        let photo = try vault.importData(Data("pixels".utf8), filename: "p.jpg")
+        let blobBefore = try Data(contentsOf: vault.blobURL(photo.id))
+
+        try vault.setEdits(photo.id, #"{"rotate":1}"#)
+        XCTAssertEqual(vault.index.items.first?.edits, #"{"rotate":1}"#)
+        XCTAssertEqual(try Data(contentsOf: vault.blobURL(photo.id)), blobBefore)
+        XCTAssertEqual(try vault.data(for: photo.id), Data("pixels".utf8))
+
+        let reopened = try Vault.unlock(at: vaultDir, passcode: "correct horse", pepper: pepper)
+        XCTAssertEqual(reopened.index.items.first?.edits, #"{"rotate":1}"#)
+
+        try vault.setEdits(photo.id, "")
+        XCTAssertNil(vault.index.items.first?.edits)
+        XCTAssertThrowsError(try vault.setEdits(UUID(), "{}"))
+
+        let old = try JSONDecoder.hushbox.decode(VaultItem.self, from: JSONEncoder.hushbox.encode(photo))
+        XCTAssertNil(old.edits)
+    }
+
     func testExportKeepsNamesDatesAndContent() throws {
         let (vault, _) = try makeVault()
         let d1 = Date(timeIntervalSince1970: 1_600_000_000), d2 = Date(timeIntervalSince1970: 1_650_000_000)

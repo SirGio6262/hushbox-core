@@ -15,11 +15,14 @@ public struct VaultItem: Codable, Identifiable, Equatable, Sendable {
     /// Set on a hidden copy of another item, e.g. the unstamped original of a photo
     /// taken with a timestamp. Deleted together with that item.
     public var variantOf: UUID? = nil
+    /// Non-destructive edits (crop, light, filter) as the app's own JSON recipe. The
+    /// file itself is never changed; removing the recipe brings the original back.
+    public var edits: String? = nil
 }
 
 extension VaultItem {
     enum CodingKeys: String, CodingKey {
-        case id, filename, contentType, byteCount, createdAt, importedAt, albumID, isFavorite, caption, variantOf
+        case id, filename, contentType, byteCount, createdAt, importedAt, albumID, isFavorite, caption, variantOf, edits
     }
 
     public init(from decoder: Decoder) throws {
@@ -34,6 +37,7 @@ extension VaultItem {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         caption = try c.decodeIfPresent(String.self, forKey: .caption)
         variantOf = try c.decodeIfPresent(UUID.self, forKey: .variantOf)
+        edits = try c.decodeIfPresent(String.self, forKey: .edits)
     }
 }
 
@@ -432,6 +436,11 @@ public final class Vault {
     public func setCaption(_ id: UUID, _ text: String?) throws {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
         try update(id) { $0.caption = (trimmed?.isEmpty ?? true) ? nil : trimmed }
+    }
+
+    /// Stores the edit recipe (nil or empty: back to the original). The blob is untouched.
+    public func setEdits(_ id: UUID, _ recipe: String?) throws {
+        try update(id) { $0.edits = (recipe?.isEmpty ?? true) ? nil : recipe }
     }
 
     private func update(_ id: UUID, _ change: (inout VaultItem) -> Void) throws {
